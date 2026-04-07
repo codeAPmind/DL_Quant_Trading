@@ -15,6 +15,10 @@ from src.phase1_lgbm.strategy import TopKStrategy
 from src.utils.metrics import PerformanceAnalyzer
 
 
+def _has_qlib_day_data(data_root: Path) -> bool:
+    return (data_root / "calendars" / "day.txt").exists() and (data_root / "instruments" / "all.txt").exists()
+
+
 def _build_weekly_signals(score_series: pd.Series, strategy: TopKStrategy):
     signals = {}
     current_holdings = []
@@ -43,9 +47,9 @@ def main():
 
     provider_uri = base_cfg["data"]["a_share"]["uri"]
     data_root = Path(provider_uri).expanduser()
-    if not data_root.exists():
-        print(f"[phase1] Qlib data path not found: {data_root}")
-        print("[phase1] Trying one-click bootstrap from mirrors...")
+    if (not data_root.exists()) or (not _has_qlib_day_data(data_root)):
+        print(f"[phase1] Qlib data missing/incomplete at: {data_root}")
+        print("[phase1] Trying one-click bootstrap...")
         cmd = [
             sys.executable,
             str(PROJECT_ROOT / "scripts" / "bootstrap_qlib_data.py"),
@@ -66,6 +70,18 @@ def main():
     dataset = model.prepare_data()
     model.train(dataset)
     scores = model.predict_scores(dataset, segment="test")
+    if scores.empty:
+        print("[phase1] test segment is empty, fallback to valid segment.")
+        scores = model.predict_scores(dataset, segment="valid")
+    if scores.empty:
+        print("[phase1] valid segment is empty, fallback to train segment.")
+        scores = model.predict_scores(dataset, segment="train")
+    if scores.empty:
+        raise RuntimeError(
+            "All segments are empty after feature/label filtering. "
+            "Try narrowing date ranges in config/phase1_lgbm.yaml "
+            "or re-download Qlib data."
+        )
 
     strategy = TopKStrategy(config)
     signals, rebalance_dates = _build_weekly_signals(scores, strategy)

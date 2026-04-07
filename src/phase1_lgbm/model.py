@@ -73,6 +73,8 @@ class LGBMAlphaModel:
         if self.model is None:
             raise RuntimeError("Model is not trained.")
         feature_df = dataset.prepare(segment, col_set="feature")
+        if feature_df is None or feature_df.empty or getattr(feature_df, "ndim", 0) != 2:
+            return pd.Series(dtype=float, name="score")
         preds = self.model.predict(feature_df)
         return pd.Series(preds, index=feature_df.index, name="score")
 

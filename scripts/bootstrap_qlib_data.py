@@ -1,22 +1,13 @@
 import argparse
+import os
 import shutil
 import zipfile
 from pathlib import Path
-from urllib.request import urlretrieve
 
 
 MIRROR_URLS = [
-    "https://qlibpublic.blob.core.windows.net/data/default/stock_data/v2/qlib_data_cn_1d_latest.zip",
-    "https://ghproxy.com/https://qlibpublic.blob.core.windows.net/data/default/stock_data/v2/qlib_data_cn_1d_latest.zip",
     "https://ghproxy.com/https://github.com/microsoft/qlib/releases/download/v0.9.6/qlib_data_cn_1d_0.9.6.zip",
 ]
-
-
-def _download(url: str, dst: Path):
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    print(f"downloading: {url}")
-    urlretrieve(url, str(dst))
-    print(f"downloaded zip: {dst}")
 
 
 def _extract(zip_path: Path, target_dir: Path):
@@ -41,6 +32,28 @@ def _normalize_layout(target_dir: Path):
                     continue
                 shutil.move(str(child), str(dst))
             break
+
+
+def _has_day_data(target_dir: Path) -> bool:
+    checks = [
+        target_dir / "calendars" / "day.txt",
+        target_dir / "instruments" / "all.txt",
+    ]
+    return all(p.exists() for p in checks)
+
+
+def _download_via_getdata(target_dir: Path):
+    from qlib.tests.data import GetData
+
+    print("downloading via qlib GetData...")
+    GetData().qlib_data(
+        target_dir=str(target_dir),
+        region="cn",
+        interval="1d",
+        delete_old=False,
+        exists_skip=False,
+    )
+    print("GetData download finished.")
 
 
 def main():
@@ -68,26 +81,43 @@ def main():
         raise RuntimeError("Mirror download skipped and no --zip-path provided.")
 
     if args.http_proxy:
-        import os
-
         os.environ["HTTP_PROXY"] = args.http_proxy
         os.environ["http_proxy"] = args.http_proxy
     if args.https_proxy:
-        import os
-
         os.environ["HTTPS_PROXY"] = args.https_proxy
         os.environ["https_proxy"] = args.https_proxy
+
+    try:
+        _download_via_getdata(target_dir)
+        _normalize_layout(target_dir)
+        if _has_day_data(target_dir):
+            print("qlib data bootstrap completed via GetData.")
+            return
+        raise RuntimeError("GetData completed but day-level files are still missing.")
+    except Exception as exc:
+        print(f"GetData path failed, fallback to mirror zip path: {exc}")
 
     last_error = None
     tmp_zip = target_dir / "_qlib_cn_data.zip"
     for url in MIRROR_URLS:
         try:
-            _download(url, tmp_zip)
+            import requests
+
+            print(f"downloading: {url}")
+            with requests.get(url, stream=True, timeout=120) as resp:
+                resp.raise_for_status()
+                with open(tmp_zip, "wb") as f:
+                    for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            f.write(chunk)
+            print(f"downloaded zip: {tmp_zip}")
             _extract(tmp_zip, target_dir)
             _normalize_layout(target_dir)
             tmp_zip.unlink(missing_ok=True)
-            print("qlib data bootstrap completed from mirror.")
-            return
+            if _has_day_data(target_dir):
+                print("qlib data bootstrap completed from mirror.")
+                return
+            raise RuntimeError("zip extracted but required day data files missing.")
         except Exception as exc:
             last_error = exc
             print(f"download failed: {url} | {exc}")
