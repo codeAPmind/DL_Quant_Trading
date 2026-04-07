@@ -1,0 +1,36 @@
+﻿env:
+  n_stocks: 50
+  n_features: 20
+  initial_cash: 10000000
+  commission: 0.0015
+  lambda_vol: 0.5
+  lambda_turn: 0.01
+  lambda_conc: 0.1
+
+agent:
+  algorithm: "PPO"
+  policy: "MlpPolicy"
+  params:
+    learning_rate: 0.0003
+    n_steps: 2048
+    batch_size: 256
+    n_epochs: 10
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_range: 0.2
+    ent_coef: 0.01
+    vf_coef: 0.5
+    max_grad_norm: 0.5
+
+training:
+  total_timesteps: 100000
+  eval_freq: 10000
+  n_eval_episodes: 5
+  checkpoint_freq: 50000
+  seed: 42
+
+risk_control:
+  max_single_position: 0.10
+  max_sector_exposure: 0.30
+  min_cash_ratio: 0.05
+  max_daily_turnover: 0.20

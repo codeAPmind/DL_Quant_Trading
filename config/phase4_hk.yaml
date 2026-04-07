@@ -1,0 +1,10 @@
+﻿futu:
+  host: "127.0.0.1"
+  port: 11111
+
+hk_universe:
+  plate_code: "HK.BK1911"
+  lookback_days: 365
+
+fx:
+  default_cny_hkd: 0.9

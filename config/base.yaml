@@ -1,0 +1,39 @@
+﻿project:
+  name: "DL-Quant"
+  version: "1.0"
+  author: "your_name"
+
+data:
+  a_share:
+    provider: "qlib"
+    uri: "~/.qlib/qlib_data/cn_data"
+    region: "cn"
+  hk_share:
+    provider: "futu"
+    host: "127.0.0.1"
+    port: 11111
+  fx_rate:
+    source: "manual"
+    default: 0.9
+
+backtest:
+  initial_cash: 10000000
+  commission: 0.0015
+  slippage: 0.001
+  benchmark: "SH000905"
+
+risk:
+  max_single_position: 0.10
+  max_sector_exposure: 0.30
+  max_drawdown_stop: 0.15
+  vol_target: 0.15
+
+logging:
+  level: "INFO"
+  dir: "./logs"
+  tensorboard: true
+
+output:
+  report_dir: "./reports"
+  model_dir: "./models"
+  checkpoint: true

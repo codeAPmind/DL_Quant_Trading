@@ -1,0 +1,2 @@
+ALPHA158_GROUPS = {"price_volume": ["KMID", "KLEN", "KMID2", "KUP", "KUP2", "KLOW", "KSFT", "KSFT2"], "returns": ["ROC5", "ROC10", "ROC20", "ROC60"], "volatility": ["STD5", "STD10", "STD20", "STD60"], "turnover": ["TURN5", "TURN10", "TURN20"], "indicators": ["RSI12", "RSI24", "MACD_DIFF", "MACD_DEA"]}
+CUSTOM_FACTORS = {"volatility_adjusted_momentum": "ROC20 / STD20", "price_volume_divergence": "CORR(close, volume, 10)"}
