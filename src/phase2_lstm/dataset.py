@@ -20,5 +20,22 @@ class TimeSeriesDataset(Dataset):
         return torch.FloatTensor(self.samples[i]), torch.FloatTensor([self.labels[i]])
 
 def create_dataloaders(factor_df, label_series, cfg):
-    ds = TimeSeriesDataset(factor_df, label_series, cfg["seq_len"])
-    return {"train": DataLoader(ds, batch_size=cfg["batch_size"], shuffle=True)}
+    dates = factor_df.index.get_level_values(0)
+    train_end = cfg["train_end"]
+    valid_end = cfg["valid_end"]
+
+    train_mask = dates <= train_end
+    valid_mask = (dates > train_end) & (dates <= valid_end)
+    test_mask = dates > valid_end
+
+    datasets = {
+        "train": TimeSeriesDataset(factor_df[train_mask], label_series[train_mask], cfg["seq_len"]),
+        "valid": TimeSeriesDataset(factor_df[valid_mask], label_series[valid_mask], cfg["seq_len"]),
+        "test": TimeSeriesDataset(factor_df[test_mask], label_series[test_mask], cfg["seq_len"]),
+    }
+    loaders = {
+        "train": DataLoader(datasets["train"], batch_size=cfg["batch_size"], shuffle=True),
+        "valid": DataLoader(datasets["valid"], batch_size=cfg["batch_size"], shuffle=False),
+        "test": DataLoader(datasets["test"], batch_size=cfg["batch_size"], shuffle=False),
+    }
+    return loaders
