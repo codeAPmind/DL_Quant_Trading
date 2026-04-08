@@ -22,7 +22,7 @@ def _has_qlib_day_data(data_root: Path) -> bool:
 def _build_weekly_signals(score_series: pd.Series, strategy: TopKStrategy):
     signals = {}
     current_holdings = []
-    all_dates = sorted(score_series.index.get_level_values(0).unique())
+    all_dates = sorted(pd.to_datetime(score_series.index.get_level_values(0)).unique())
     rebalance_dates = all_dates[::5]
     for dt in rebalance_dates:
         cs_scores = score_series.xs(dt, level=0)
@@ -30,6 +30,35 @@ def _build_weekly_signals(score_series: pd.Series, strategy: TopKStrategy):
         signals[dt] = weights
         current_holdings = list(weights.keys())
     return signals, rebalance_dates
+
+
+def _normalize_price_index(price: pd.DataFrame) -> pd.DataFrame:
+    if not isinstance(price.index, pd.MultiIndex):
+        raise RuntimeError("Price index is not MultiIndex, cannot run backtest.")
+
+    # Detect which level is date-like by parse success ratio.
+    lvl0 = pd.Series(price.index.get_level_values(0))
+    lvl1 = pd.Series(price.index.get_level_values(1))
+    dt0 = pd.to_datetime(lvl0, errors="coerce")
+    dt1 = pd.to_datetime(lvl1, errors="coerce")
+    ratio0 = dt0.notna().mean()
+    ratio1 = dt1.notna().mean()
+
+    if ratio0 >= ratio1:
+        date_level, stock_level, date_values = 0, 1, dt0
+    else:
+        date_level, stock_level, date_values = 1, 0, dt1
+
+    if max(ratio0, ratio1) < 0.8:
+        raise RuntimeError("Cannot detect date level from price index.")
+
+    stock_values = price.index.get_level_values(stock_level).astype(str)
+    normalized_index = pd.MultiIndex.from_arrays(
+        [pd.DatetimeIndex(date_values), stock_values], names=["date", "stock"]
+    )
+    out = price.copy()
+    out.index = normalized_index
+    return out.sort_index()
 
 
 def main():
@@ -86,17 +115,38 @@ def main():
     strategy = TopKStrategy(config)
     signals, rebalance_dates = _build_weekly_signals(scores, strategy)
 
-    test_start, test_end = config["data"]["test_period"]
+    score_dates = scores.index.get_level_values(0)
+    test_start, test_end = str(score_dates.min().date()), str(score_dates.max().date())
+    instruments = sorted(scores.index.get_level_values(1).unique().tolist())
+    if not instruments:
+        raise RuntimeError("No instruments found in score index.")
     price = D.features(
-        instruments=config["data"]["instruments"],
+        instruments=instruments,
         fields=["$close", "$pre_close"],
         start_time=test_start,
         end_time=test_end,
     )
+    if price is None or price.empty:
+        raise RuntimeError(
+            f"Price data is empty for range {test_start}~{test_end} and selected instruments. "
+            "Please check Qlib data completeness."
+        )
+    price = _normalize_price_index(price)
     price = price.rename(columns={"$close": "close", "$pre_close": "pre_close"})
 
     engine = BacktestEngine(config["backtest"])
+    price_dates = set(price.index.get_level_values("date").unique())
+    signal_dates = set(pd.to_datetime(list(signals.keys())))
+    overlap = len(price_dates & signal_dates)
+    print(f"[phase1] signal_dates={len(signal_dates)} price_dates={len(price_dates)} overlap={overlap}")
+    if overlap == 0:
+        raise RuntimeError("No overlapping dates between signals and price data.")
     nav_df = engine.run(signals, price, rebalance_dates)
+    if nav_df.empty:
+        raise RuntimeError("Backtest returned empty nav dataframe.")
+    nav_df["nav"] = nav_df["nav"].astype(float).ffill().bfill()
+    if nav_df["nav"].isna().any():
+        raise RuntimeError("NAV still contains NaN after fill, check pricing data.")
     metrics = PerformanceAnalyzer.compute_metrics(nav_df["nav"])
 
     Path("reports").mkdir(parents=True, exist_ok=True)
