@@ -11,6 +11,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.backtest.engine import BacktestEngine
 from src.phase1_lgbm.model import LGBMAlphaModel
+from src.phase1_lgbm.signal import build_diagnostics
 from src.phase1_lgbm.strategy import TopKStrategy
 from src.utils.metrics import PerformanceAnalyzer
 
@@ -19,11 +20,13 @@ def _has_qlib_day_data(data_root: Path) -> bool:
     return (data_root / "calendars" / "day.txt").exists() and (data_root / "instruments" / "all.txt").exists()
 
 
-def _build_weekly_signals(score_series: pd.Series, strategy: TopKStrategy):
+def _build_rebalance_signals(score_series: pd.Series, strategy: TopKStrategy, rebalance_freq: str):
     signals = {}
     current_holdings = []
     all_dates = sorted(pd.to_datetime(score_series.index.get_level_values(0)).unique())
-    rebalance_dates = all_dates[::5]
+    step_map = {"daily": 1, "weekly": 5, "biweekly": 10, "monthly": 20}
+    step = step_map.get(str(rebalance_freq).lower(), 5)
+    rebalance_dates = all_dates[::step]
     for dt in rebalance_dates:
         cs_scores = score_series.xs(dt, level=0)
         weights = strategy.generate_portfolio(cs_scores, current_holdings)
@@ -98,13 +101,16 @@ def main():
     model = LGBMAlphaModel(config)
     dataset = model.prepare_data()
     model.train(dataset)
-    scores = model.predict_scores(dataset, segment="test")
+    selected_segment = "test"
+    scores = model.predict_scores(dataset, segment=selected_segment)
     if scores.empty:
         print("[phase1] test segment is empty, fallback to valid segment.")
-        scores = model.predict_scores(dataset, segment="valid")
+        selected_segment = "valid"
+        scores = model.predict_scores(dataset, segment=selected_segment)
     if scores.empty:
         print("[phase1] valid segment is empty, fallback to train segment.")
-        scores = model.predict_scores(dataset, segment="train")
+        selected_segment = "train"
+        scores = model.predict_scores(dataset, segment=selected_segment)
     if scores.empty:
         raise RuntimeError(
             "All segments are empty after feature/label filtering. "
@@ -113,7 +119,9 @@ def main():
         )
 
     strategy = TopKStrategy(config)
-    signals, rebalance_dates = _build_weekly_signals(scores, strategy)
+    signals, rebalance_dates = _build_rebalance_signals(
+        scores, strategy, config["strategy"].get("rebalance_freq", "weekly")
+    )
 
     score_dates = scores.index.get_level_values(0)
     test_start, test_end = str(score_dates.min().date()), str(score_dates.max().date())
@@ -148,11 +156,16 @@ def main():
     if nav_df["nav"].isna().any():
         raise RuntimeError("NAV still contains NaN after fill, check pricing data.")
     metrics = PerformanceAnalyzer.compute_metrics(nav_df["nav"])
+    label_df = dataset.prepare(selected_segment, col_set="label")
+    labels = label_df.iloc[:, 0] if hasattr(label_df, "iloc") else pd.Series(dtype=float)
+    diagnostics = build_diagnostics(scores, labels)
 
     Path("reports").mkdir(parents=True, exist_ok=True)
     nav_df.to_csv("reports/phase1_nav.csv")
     pd.Series(metrics).to_csv("reports/phase1_metrics.csv")
+    diagnostics.to_csv("reports/phase1_signal_diagnostics.csv", index=False)
     print("Phase 1 done. Metrics:", metrics)
+    print("Phase 1 signal diagnostics:", diagnostics.to_dict(orient="records"))
 
 
 if __name__ == "__main__":

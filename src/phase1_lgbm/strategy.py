@@ -10,4 +10,13 @@ class TopKStrategy:
         need = self.topk - len(keep)
         new_picks = [s for s in ranked.index if s not in keep][:need]
         target = keep + new_picks
-        return {} if not target else {s: 1.0 / len(target) for s in target}
+        if not target:
+            return {}
+        # Score-weighted allocation (long-only) helps suppress weak names.
+        score_slice = ranked.loc[target]
+        min_score = float(score_slice.min())
+        shifted = score_slice - min_score + 1e-8
+        total = float(shifted.sum())
+        if total <= 0:
+            return {s: 1.0 / len(target) for s in target}
+        return {s: float(shifted.loc[s] / total) for s in target}
