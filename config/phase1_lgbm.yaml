@@ -1,12 +1,17 @@
-﻿data:
-  instruments: "csi500"
-  train_period: ["2015-01-01", "2020-12-31"]
-  valid_period: ["2021-01-01", "2021-12-31"]
-  test_period: ["2022-01-01", "2023-12-31"]
+data:
+  instruments: csi500
+  train_period:
+  - '2005-01-04'
+  - '2016-01-28'
+  valid_period:
+  - '2016-01-29'
+  - '2018-06-13'
+  test_period:
+  - '2018-06-14'
+  - '2020-09-25'
   label:
-    name: "Ref($close, -5) / $close - 1"
+    name: Ref($close, -5) / $close - 1
     horizon: 5
-
 model:
   class: LGBMRegressor
   params:
@@ -22,10 +27,9 @@ model:
     reg_lambda: 1.0
     min_child_samples: 50
     early_stopping_rounds: 100
-
 strategy:
-  topk: 50
-  n_drop: 5
-  rebalance_freq: "weekly"
-  commission: 0.0015
-  slippage: 0.001
+  topk: 30
+  n_drop: 2
+  rebalance_freq: monthly
+  commission: 0.001
+  slippage: 0.0005
