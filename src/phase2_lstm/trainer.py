@@ -17,16 +17,20 @@ class LSTMTrainer:
     def train_epoch(self, loader):
         self.model.train()
         total = 0.0
+        n_steps = 0
         for x, y in loader:
             x, y = x.to(self.device), y.to(self.device)
             p = self.model(x)
             loss = self.loss_fn(p, y)
+            if not torch.isfinite(loss):
+                continue
             self.opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.cfg["training"].get("gradient_clip", 1.0))
             self.opt.step()
             total += loss.item()
-        return total / max(len(loader), 1)
+            n_steps += 1
+        return total / max(n_steps, 1)
 
     def evaluate(self, loader):
         self.model.eval()
@@ -37,7 +41,18 @@ class LSTMTrainer:
                 pred = self.model(x).cpu().numpy().ravel()
                 preds.extend(pred)
                 ys.extend(y.numpy().ravel())
-        return 0.0 if len(preds) < 2 else float(np.corrcoef(preds, ys)[0, 1])
+        if len(preds) < 2:
+            return 0.0
+        preds = np.asarray(preds, dtype=np.float64)
+        ys = np.asarray(ys, dtype=np.float64)
+        valid_mask = np.isfinite(preds) & np.isfinite(ys)
+        preds, ys = preds[valid_mask], ys[valid_mask]
+        if len(preds) < 2:
+            return 0.0
+        if np.std(preds) == 0.0 or np.std(ys) == 0.0:
+            return 0.0
+        ic = float(np.corrcoef(preds, ys)[0, 1])
+        return ic if np.isfinite(ic) else 0.0
 
     def fit(self, train_loader, valid_loader):
         epochs = self.cfg["training"]["epochs"]
