@@ -1,8 +1,8 @@
-﻿data:
+data:
   instruments: "csi500"
-  train_end: "2020-12-31"
-  valid_end: "2021-12-31"
-  test_start: "2022-01-01"
+  train_end: "2017-12-29"
+  valid_end: "2018-12-28"
+  test_start: "2019-01-02"
   seq_len: 20
   batch_size: 512
   label_horizon: 5
